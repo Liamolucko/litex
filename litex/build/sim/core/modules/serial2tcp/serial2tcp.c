@@ -104,6 +104,12 @@ static int serial2tcp_start(void *b)
   return RC_OK;
 }
 
+// TODO: look properly at how libevent works and make sure this change won't
+// cause us to fail to wake up when data is available.
+//
+// TODO: for some reason, this gets called again even after the triggering event
+// is deleted, triggering a segfault (presumably due to use-after-free of the
+// event)
 void read_handler(int fd, short event, void *arg)
 {
   struct session_s *s = (struct session_s*)arg;
@@ -111,7 +117,13 @@ void read_handler(int fd, short event, void *arg)
   ssize_t read_len;
   int i, ret;
 
-  read_len = read(fd, buffer, 1024);
+  read_len = 2048 - s->datalen;
+  if (read_len > 1024) {
+    read_len = 1024;
+  } else if (read_len == 0) {
+    return;
+  }
+  read_len = read(fd, buffer, read_len);
   if (read_len == 0) {
     // Received EOF, remote has closed the connection
     ret = event_del(s->ev);
